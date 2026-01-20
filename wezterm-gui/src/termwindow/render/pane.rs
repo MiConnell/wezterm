@@ -579,6 +579,74 @@ impl crate::TermWindow {
         metrics::histogram!("paint_pane.lines").record(start.elapsed());
         log::trace!("lines elapsed {:?}", start.elapsed());
 
+        // Render cursor trail if enabled (neovide-style stretching cursor)
+        if pos.is_active && config.cursor_trail {
+            if let Some((from_x, from_y, tail_progress, _head_progress)) =
+                self.prev_cursor.get_trail(config.cursor_trail_decay_ms)
+            {
+                let left_pixel_x = padding_left
+                    + border.left.get() as f32
+                    + (pos.left as f32 * cell_width);
+
+                // Get the current viewport top for converting stable row to screen position
+                let viewport_top = current_viewport.unwrap_or(dims.physical_top);
+
+                // Current cursor (head) position - this is where the cursor IS
+                let head_x = left_pixel_x + (cursor.x as f32 * cell_width);
+                let head_y = top_pixel_y + ((cursor.y - viewport_top) as f32 * cell_height);
+
+                // Origin position (where cursor came from)
+                let from_relative_y = from_y - viewport_top;
+                let origin_x = left_pixel_x + (from_x as f32 * cell_width);
+                let origin_y = top_pixel_y + (from_relative_y as f32 * cell_height);
+
+                // Tail position - starts at origin and moves towards head over time
+                let tail_x = origin_x + (head_x - origin_x) * tail_progress;
+                let tail_y = origin_y + (head_y - origin_y) * tail_progress;
+
+                // Calculate distance and direction
+                let dx = head_x - tail_x;
+                let dy = head_y - tail_y;
+                let distance = (dx * dx + dy * dy).sqrt();
+
+                // Draw cursor-sized segments along the path from tail to head
+                // This creates a proper trail along the actual movement path
+                let segment_spacing = cell_height.min(cell_width) * 0.8;
+                let num_segments = (distance / segment_spacing).ceil() as usize;
+                let num_segments = num_segments.max(1).min(100);
+
+                for i in 0..=num_segments {
+                    let t = i as f32 / num_segments as f32;
+
+                    // Position along the path
+                    let seg_x = tail_x + dx * t;
+                    let seg_y = tail_y + dy * t;
+
+                    // Opacity: fades from tail (weak) to head (strong)
+                    // Also overall fade as tail catches up
+                    let overall_fade = 1.0 - tail_progress;
+                    let position_fade = 0.2 + 0.8 * t; // 0.2 at tail, 1.0 at head
+                    let opacity = overall_fade * position_fade * 0.8;
+
+                    let trail_color = cursor_border_color.mul_alpha(opacity);
+                    let trail_rect = euclid::rect(seg_x, seg_y, cell_width, cell_height);
+
+                    let mut quad = self
+                        .filled_rectangle(layers, 2, trail_rect, trail_color)
+                        .context("cursor trail filled_rectangle")?;
+                    quad.set_hsv(None);
+                }
+
+                // Schedule next frame to continue animating the trail
+                let next_frame = Instant::now() + std::time::Duration::from_millis(8);
+                self.update_next_frame_time(Some(next_frame));
+            }
+
+            // Clean up expired trail
+            self.prev_cursor
+                .cleanup_old_entries(config.cursor_trail_decay_ms);
+        }
+
         Ok(())
     }
 

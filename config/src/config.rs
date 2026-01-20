@@ -658,6 +658,16 @@ pub struct Config {
     #[dynamic(default)]
     pub default_cursor_style: DefaultCursorStyle,
 
+    /// When enabled, the cursor will leave a fading trail when it moves.
+    /// Similar to the cursor trail effect in Kitty or Neovide.
+    #[dynamic(default)]
+    pub cursor_trail: bool,
+
+    /// How long the cursor trail takes to fade out, in milliseconds.
+    /// Default is 150ms.
+    #[dynamic(default = "default_cursor_trail_decay_ms")]
+    pub cursor_trail_decay_ms: u64,
+
     /// Specifies how often blinking text (normal speed) transitions
     /// between visible and invisible, expressed in milliseconds.
     /// Setting this to 0 disables slow text blinking.  Note that this
@@ -1667,6 +1677,10 @@ fn default_ratelimit_line_prefetches_per_second() -> u32 {
 
 fn default_cursor_blink_rate() -> u64 {
     800
+}
+
+fn default_cursor_trail_decay_ms() -> u64 {
+    150
 }
 
 fn default_text_blink_rate() -> u64 {
